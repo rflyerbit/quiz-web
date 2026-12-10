@@ -21,6 +21,11 @@
     id: "funny_math",
     title: "100以内加减乘除运算题库",
     url: "./data/funny_math.json"
+  },
+   {
+    id: "xigai",
+    title: "习概题库",
+    url: "./data/xigai.json"
   }
 ];
 
