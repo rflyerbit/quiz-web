@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "中国近现代史题库",
-    "description": "依据原 PDF 重新解析，修复跨页题干、选项粘连、选项标记大小写、答案混入题干或选项等问题。",
+    "description": "2.0",
     "version": "2.0",
     "question_count": 673,
     "recognized_answer_count": 673,
