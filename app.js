@@ -82,6 +82,7 @@
     "exportProgressButton", "progressFileInput", "resetProgressButton",
     "totalStat", "answeredStat", "correctStat", "accuracyStat", "wrongStat",
     "timerStat", "modeBadge", "typeBadge", "progressText", "questionText",
+    "jumpForm", "jumpLabel", "jumpInput", "jumpButton", "jumpError",
     "sourceText", "optionsForm", "resultPanel", "previousButton",
     "submitButton", "nextButton", "toggleWrongButton", "statusMessage"
   ].forEach(id => {
@@ -108,6 +109,8 @@
     });
     el.clearSearchButton.addEventListener("click", clearSearch);
     el.randomButton.addEventListener("click", randomQuestion);
+    el.jumpForm.addEventListener("submit", jumpToQuestion);
+    el.jumpInput.addEventListener("input", clearJumpError);
     el.exam35Button.addEventListener("click", () => startTimer(45*60));
     el.exam60Button.addEventListener("click", () => startTimer(60));
     el.stopExamButton.addEventListener("click", stopTimer);
@@ -446,6 +449,40 @@ document.addEventListener("keydown", event => {
     el.searchInput.focus();
   }
 
+  function clearJumpError() {
+    el.jumpError.textContent = "";
+    el.jumpInput.removeAttribute("aria-invalid");
+  }
+
+  function jumpToQuestion(event) {
+    event.preventDefault();
+    const total = state.visibleQuestions.length;
+    if (!total) return;
+
+    const value = el.jumpInput.value.trim().normalize("NFKC");
+    const number = Number(value);
+    if (!/^\d+$/.test(value) || number < 1 || number > total) {
+      el.jumpError.textContent = "请输入 1 到 " + total + " 之间的整数。";
+      el.jumpInput.setAttribute("aria-invalid", "true");
+      el.jumpInput.focus();
+      el.jumpInput.select();
+      return;
+    }
+
+    el.jumpInput.blur();
+    if (number !== state.index + 1) {
+      state.index = number - 1;
+      renderQuestion();
+    } else {
+      el.jumpInput.value = "";
+      clearJumpError();
+    }
+    state.searchResults = [];
+    clearSearchResultsPanel();
+    scrollToQuestion();
+    setStatus("已跳转到第 " + number + " 题。");
+  }
+
   function randomQuestion() {
     if (state.visibleQuestions.length === 0) return;
     state.index = Math.floor(Math.random() * state.visibleQuestions.length);
@@ -475,6 +512,12 @@ document.addEventListener("keydown", event => {
 
   function renderQuestion() {
     const question = currentQuestion();
+    clearJumpError();
+    el.jumpLabel.textContent = state.mode === "wrong" ? "错题序号" : "题号";
+    el.jumpInput.value = "";
+    el.jumpInput.placeholder = question ? "1–" + state.visibleQuestions.length : "无题目";
+    el.jumpInput.disabled = !question;
+    el.jumpButton.disabled = !question;
     state.submitted = false;
     el.resultPanel.className = "result hidden";
     el.resultPanel.textContent = "";

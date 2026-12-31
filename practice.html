@@ -6,7 +6,7 @@
   <meta name="description" content="在线刷题工具">
   <meta name="theme-color" content="#1f6feb">
   <title>在线刷题</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=jump1">
 </head>
 <body>
   <noscript>本网站需要启用 JavaScript 才能使用。</noscript>
@@ -98,7 +98,14 @@
           <span id="modeBadge" class="badge">全部题目</span>
           <span id="typeBadge" class="badge muted">单选题</span>
           <span id="progressText">第 0 / 0 题</span>
+          <form id="jumpForm" class="question-jump">
+            <label id="jumpLabel" for="jumpInput">题号</label>
+            <input id="jumpInput" type="text" inputmode="numeric" enterkeyhint="go"
+                   autocomplete="off" aria-describedby="jumpError" disabled>
+            <button id="jumpButton" type="submit" disabled>跳转</button>
+          </form>
         </div>
+        <div id="jumpError" class="jump-error" role="alert"></div>
 
         <h2 id="questionText">正在加载题库……</h2>
         <div id="sourceText" class="source"></div>
@@ -145,6 +152,6 @@
     数据仅保存在当前浏览器；请定期导出学习记录备份。
   </footer>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=jump1"></script>
 </body>
 </html>
