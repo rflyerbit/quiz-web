@@ -65,6 +65,9 @@
       rebuildVisibleQuestions();
       render();
       setStatus("题库加载完成。");
+      document.addEventListener("visibilitychange", checkActiveBank);
+      window.addEventListener("pageshow", checkActiveBank);
+      window.setInterval(checkActiveBank, 60000);
     } catch (error) {
       console.error(error);
       el.questionText.textContent = "题库加载失败";
@@ -75,6 +78,7 @@
   function cacheElements() {
   [
     "themeButton", "bankSelect", "practiceModeButton", "wrongModeButton",
+    "refreshBankButton", "bankStatus",
     "searchInput", "searchButton", "clearSearchButton", "searchResults", "randomButton",
     "exam35Button", "exam60Button", "stopExamButton", "bankFileInput",
     "manageBanksButton", "bankManagerModal", "bankManagerBackdrop",
@@ -94,6 +98,7 @@
   function bindEvents() {
     el.themeButton.addEventListener("click", toggleTheme);
     el.bankSelect.addEventListener("change", switchBank);
+    el.refreshBankButton.addEventListener("click", () => refreshBank(true));
     el.practiceModeButton.addEventListener("click", () => setMode("all"));
     el.wrongModeButton.addEventListener("click", () => setMode("wrong"));
     el.searchButton.addEventListener("click", applySearch);
@@ -132,14 +137,82 @@ document.addEventListener("keydown", event => {
   }
 });
   }
+  // A tab can outlive a Pages deployment. Revalidate only the active built-in bank.
+  async function fetchBank(source, etag) {
+    const response = await fetch(source.url + "?sync=" + Date.now(), {
+      cache: "no-store",
+      headers: etag ? { "If-None-Match": etag } : {}
+    });
+    if (response.status === 304 && etag) return null;
+    if (!response.ok) throw new Error(`无法读取 ${source.url}（HTTP ${response.status}）`);
+    const bank = normalizeBank(await response.json(), source.id, source.title, false);
+    bank.etag = response.headers.get("ETag");
+    bank.checkedAt = Date.now();
+    return bank;
+  }
+
   async function loadBuiltInBanks() {
-    const results = await Promise.all(BUILTIN_BANKS.map(async bank => {
-      const response = await fetch(bank.url);
-      if (!response.ok) throw new Error(`无法读取 ${bank.url}（HTTP ${response.status}）`);
-      const raw = await response.json();
-      return normalizeBank(raw, bank.id, bank.title, false);
-    }));
+    const results = await Promise.all(BUILTIN_BANKS.map(source => fetchBank(source)));
     results.forEach(bank => state.banks.set(bank.id, bank));
+  }
+
+  function checkActiveBank() {
+    if (!document.hidden) refreshBank(false);
+  }
+
+  async function refreshBank(manual) {
+    const bank = currentBank();
+    if (!bank || bank.custom || bank.loading) return;
+    if (!manual && Date.now() - bank.checkedAt < 60000) return;
+    const source = BUILTIN_BANKS.find(item => item.id === bank.id);
+    if (!source) return;
+    bank.loading = true;
+    el.refreshBankButton.disabled = true;
+    if (manual) el.bankStatus.textContent = "正在刷新…";
+    try {
+      const next = await fetchBank(source, manual ? null : bank.etag);
+      if (currentBank() !== bank) return;
+      bank.checkedAt = Date.now();
+      if (!next || (next.title === bank.title &&
+          JSON.stringify(next.questions) === JSON.stringify(bank.questions))) {
+        if (next) bank.etag = next.etag;
+        el.bankStatus.textContent = manual ? "已是最新题库" : "";
+        return;
+      }
+
+      const previous = currentQuestion();
+      const selected = selectedAnswers();
+      const jump = el.jumpInput.value;
+      const submitted = state.submitted;
+      state.banks.set(bank.id, next);
+      refreshBankSelect(bank.id);
+      rebuildVisibleQuestions(previous?.id);
+      state.searchResults = [];
+      clearSearchResultsPanel();
+      const question = currentQuestion();
+      if (JSON.stringify(previous) === JSON.stringify(question) && question) {
+        state.submitted = submitted;
+        renderNavigation();
+        renderStats();
+      } else {
+        renderQuestion();
+        if (question && question.id === previous?.id && question.question === previous.question) {
+          for (const input of el.optionsForm.querySelectorAll("input")) {
+            input.checked = selected.includes(input.value) &&
+              previous.options[input.value] === question.options[input.value];
+          }
+        }
+        setStatus("当前题目已更新，请核对选项后重新提交。");
+      }
+      el.jumpInput.value = jump;
+      el.bankStatus.textContent = "已载入新版题库";
+    } catch (error) {
+      if (currentBank() === bank) el.bankStatus.textContent = "刷新失败，暂用已加载的题库";
+      console.warn(error);
+    } finally {
+      bank.loading = false;
+      el.refreshBankButton.disabled = !!(currentBank()?.custom || currentBank()?.loading);
+    }
   }
 
   function normalizeBank(raw, fallbackId, fallbackTitle, custom = true) {
@@ -263,6 +336,7 @@ document.addEventListener("keydown", event => {
     rebuildVisibleQuestions();
     render();
     setStatus(`已切换到：${currentBank().title}`);
+    checkActiveBank();
   }
 
   function setMode(mode) {
@@ -499,6 +573,8 @@ document.addEventListener("keydown", event => {
   }
 
   function render() {
+    el.refreshBankButton.disabled = !!(currentBank()?.custom || currentBank()?.loading);
+    el.bankStatus.textContent = currentBank()?.custom ? "自定义题库" : "";
     renderModeButtons();
     renderQuestion();
     renderStats();
@@ -510,20 +586,27 @@ document.addEventListener("keydown", event => {
     el.modeBadge.textContent = state.mode === "wrong" ? "错题本" : "全部题目";
   }
 
-  function renderQuestion() {
+  function renderNavigation() {
     const question = currentQuestion();
-    clearJumpError();
     el.jumpLabel.textContent = state.mode === "wrong" ? "错题序号" : "题号";
-    el.jumpInput.value = "";
     el.jumpInput.placeholder = question ? "1–" + state.visibleQuestions.length : "无题目";
     el.jumpInput.disabled = !question;
     el.jumpButton.disabled = !question;
+    el.previousButton.disabled = state.visibleQuestions.length < 2;
+    el.nextButton.disabled = state.visibleQuestions.length < 2;
+    el.progressText.textContent = `第 ${question ? state.index + 1 : 0} / ${state.visibleQuestions.length} 题`;
+  }
+
+  function renderQuestion() {
+    const question = currentQuestion();
+    renderNavigation();
+    clearJumpError();
+    el.jumpInput.value = "";
     state.submitted = false;
     el.resultPanel.className = "result hidden";
     el.resultPanel.textContent = "";
 
     if (!question) {
-      el.progressText.textContent = "第 0 / 0 题";
       el.typeBadge.textContent = "无题目";
       el.questionText.textContent = state.mode === "wrong"
         ? "当前筛选条件下没有错题"
@@ -531,19 +614,14 @@ document.addEventListener("keydown", event => {
       el.sourceText.textContent = "";
       el.optionsForm.innerHTML = "";
       el.submitButton.disabled = true;
-      el.previousButton.disabled = true;
-      el.nextButton.disabled = true;
       el.toggleWrongButton.disabled = true;
       renderStats();
       return;
     }
 
     el.submitButton.disabled = false;
-    el.previousButton.disabled = state.visibleQuestions.length < 2;
-    el.nextButton.disabled = state.visibleQuestions.length < 2;
     el.toggleWrongButton.disabled = false;
 
-    el.progressText.textContent = `第 ${state.index + 1} / ${state.visibleQuestions.length} 题`;
     el.typeBadge.textContent = question.type === "multiple" ? "多选题" : "单选题";
     el.questionText.textContent = question.question;
     el.sourceText.textContent = question.source
